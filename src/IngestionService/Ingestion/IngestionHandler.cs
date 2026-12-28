@@ -8,7 +8,7 @@ public enum IngestOutcome { Accepted, Invalid, BadSignature, UnknownSensor, Bloc
 
 public record IngestResult(IngestOutcome Outcome, string Message, SensorReading? Reading = null);
 
-public class IngestionHandler(SensorDbContext db, IEnvelopeOpener opener, IConfiguration config, TimeProvider clock)
+public class IngestionHandler(SensorDbContext db, IEnvelopeOpener opener, IConfiguration config, TimeProvider clock, SensorRateLimiter limiter)
 {
     public async Task<IngestResult> HandleAsync(SecureEnvelope env, CancellationToken ct)
     {
@@ -31,6 +31,15 @@ public class IngestionHandler(SensorDbContext db, IEnvelopeOpener opener, IConfi
             return new(IngestOutcome.UnknownSensor, $"Nepoznat senzor {reading.SensorId}.");
         if (sensor.BlockedUntilUtc > now)
             return new(IngestOutcome.Blocked, $"Senzor je blokiran do {sensor.BlockedUntilUtc:O}.");
+        // DoS zaštita: više od N poruka u sekundi od istog (proverenog) senzora → privremena blokada
+        if (limiter.RegisterAndCheck(sensor.Id, now))
+        {
+            var blockFor = TimeSpan.FromSeconds(config.GetValue("Ingest:BlockSeconds", 60));
+            sensor.BlockedUntilUtc = now + blockFor;
+            await db.SaveChangesAsync(ct);
+            return new(IngestOutcome.Blocked,
+                $"Više od {limiter.Limit} poruka u sekundi; senzor blokiran {blockFor.TotalSeconds} s.");
+        }
 
         // 4. Zaštita od replay napada: ID poruke mora da raste,
         //    a vreme slanja mora biti blizu vremena servera (satovi su usklađeni NTP-om)
