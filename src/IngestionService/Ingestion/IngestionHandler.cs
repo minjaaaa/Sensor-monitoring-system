@@ -4,7 +4,7 @@ using Shared.Data;
 
 namespace IngestionService.Ingestion;
 
-public enum IngestOutcome { Accepted, Invalid, BadSignature, UnknownSensor, Blocked, Replay }
+public enum IngestOutcome { Accepted, Invalid, BadSignature, UnknownSensor, Blocked, Replay, NotActive }
 
 public record IngestResult(IngestOutcome Outcome, string Message, SensorReading? Reading = null);
 
@@ -40,7 +40,9 @@ public class IngestionHandler(SensorDbContext db, IEnvelopeOpener opener, IConfi
             return new(IngestOutcome.Blocked,
                 $"Više od {limiter.Limit} poruka u sekundi; senzor blokiran {blockFor.TotalSeconds} s.");
         }
-
+        // Merenja se primaju samo od aktivnih senzora (tačno 5 u sistemu)
+        if (sensor.State != SensorState.Active)
+            return new(IngestOutcome.NotActive, $"Senzor {sensor.Id} nije aktivan ({sensor.State}).");
         // 4. Zaštita od replay napada: ID poruke mora da raste,
         //    a vreme slanja mora biti blizu vremena servera (satovi su usklađeni NTP-om)
         if (reading.MessageId <= sensor.LastMessageId)

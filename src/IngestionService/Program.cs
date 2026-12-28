@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Shared.Contracts;
 using Shared.Data;
 using System.Threading.RateLimiting;
+using System.Text.Json.Serialization;
+using IngestionService.Monitoring;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,6 +14,12 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IngestionHandler>();
 
 builder.Services.AddSingleton<SensorRateLimiter>();
+
+builder.Services.AddHostedService<SensorMonitor>();
+
+// Enumi u JSON odgovorima kao tekst ("Active"), kako piše u ugovoru
+builder.Services.ConfigureHttpJsonOptions(o =>
+    o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 // Drugi sloj DoS zaštite: ograničenje po IP adresi, pre bilo kakve obrade poruke
 builder.Services.AddRateLimiter(o =>
@@ -64,10 +72,22 @@ app.MapPost("/api/ingest/measurements", async (
         IngestOutcome.Accepted => Results.Accepted(),
         IngestOutcome.Invalid => Results.BadRequest(r.Message),
         IngestOutcome.BadSignature or IngestOutcome.UnknownSensor => Results.Unauthorized(),
-        IngestOutcome.Replay => Results.Conflict(r.Message),
+        IngestOutcome.Replay or IngestOutcome.NotActive => Results.Conflict(r.Message),
         IngestOutcome.Blocked => Results.Problem(r.Message, statusCode: StatusCodes.Status429TooManyRequests),
         _ => Results.StatusCode(500)
     };
+}).RequireRateLimiting("per-ip");
+
+// Senzori svake 2 s pitaju za svoje stanje; i taj upit je znak da je senzor živ
+app.MapGet("/api/ingest/sensors/{id}/status", async (
+    string id, SensorDbContext db, TimeProvider clock, CancellationToken ct) =>
+{
+    var sensor = await db.Sensors.FindAsync([id], ct);
+    if (sensor is null) return Results.NotFound();
+
+    sensor.LastSeenUtc = clock.GetUtcNow().UtcDateTime;
+    await db.SaveChangesAsync(ct);
+    return Results.Ok(new SensorStatusResponse(sensor.Id, sensor.State));
 }).RequireRateLimiting("per-ip");
 
 app.Run();
