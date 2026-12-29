@@ -1,0 +1,8 @@
+**/bin
+**/obj
+**/.vs
+.git
+**/.env
+deploy/keys
+**/*.user
+Projekat_start
