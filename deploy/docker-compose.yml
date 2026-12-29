@@ -23,7 +23,24 @@ services:
     depends_on:
       - db
 
-  # Servisi (IngestionService, ConsensusService, ...) dodaju se kasnije.
+  ingestion:
+    build:
+      context: ..
+      dockerfile: src/IngestionService/Dockerfile
+    container_name: sensor-ingestion
+    environment:
+      ConnectionStrings__Default: "Host=db;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      Database__MigrateOnStartup: "true"
+      Services__Notification: "http://notification:8080"
+      # PRIVREMENO: dok Emina biblioteka nije gotova (posle: Security__Mode: "Crypto")
+      Security__Mode: "Dev"
+    ports:
+      - "5234:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Ostali servisi (notification, consensus, reports, ingress) dodaju se kasnije.
 
 volumes:
   pgdata:

@@ -56,6 +56,12 @@ else
 
 var app = builder.Build();
 
+if (app.Configuration.GetValue("Database:MigrateOnStartup", false))
+{
+    using var scope = app.Services.CreateScope();
+    scope.ServiceProvider.GetRequiredService<SensorDbContext>().Database.Migrate();
+}
+
 app.UseRateLimiter();
 
 app.MapGet("/api/ingest/health", async (SensorDbContext db) => Results.Ok(new
