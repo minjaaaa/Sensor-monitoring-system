@@ -1,14 +1,20 @@
-﻿using IngestionService.Security;
+﻿using IngestionService.Alarms;
+using IngestionService.Ingestion;
+using IngestionService.Security;
 using Shared.Contracts;
 using Shared.Data;
 
+
 namespace IngestionService.Ingestion;
+
+
 
 public enum IngestOutcome { Accepted, Invalid, BadSignature, UnknownSensor, Blocked, Replay, NotActive }
 
 public record IngestResult(IngestOutcome Outcome, string Message, SensorReading? Reading = null);
 
-public class IngestionHandler(SensorDbContext db, IEnvelopeOpener opener, IConfiguration config, TimeProvider clock, SensorRateLimiter limiter)
+public class IngestionHandler(SensorDbContext db, IEnvelopeOpener opener, IConfiguration config,
+    TimeProvider clock, SensorRateLimiter limiter, AlarmQueue alarms)
 {
     public async Task<IngestResult> HandleAsync(SecureEnvelope env, CancellationToken ct)
     {
@@ -69,7 +75,9 @@ public class IngestionHandler(SensorDbContext db, IEnvelopeOpener opener, IConfi
         sensor.LastSeenUtc = now;
         sensor.LastMessageId = reading.MessageId;
         await db.SaveChangesAsync(ct);
-
+        // Alarm (prioritet 1-3) ide NotificationService-u preko reda, bez čekanja
+        if (reading.AlarmPriority > 0)
+            alarms.Enqueue(new AlarmEvent(sensor.Id, reading.Value, reading.AlarmPriority, sentAtUtc));
         return new(IngestOutcome.Accepted, "Primljeno.", reading);
     }
 }

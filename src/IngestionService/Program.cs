@@ -6,6 +6,7 @@ using Shared.Data;
 using System.Threading.RateLimiting;
 using System.Text.Json.Serialization;
 using IngestionService.Monitoring;
+using IngestionService.Alarms;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -16,6 +17,16 @@ builder.Services.AddScoped<IngestionHandler>();
 builder.Services.AddSingleton<SensorRateLimiter>();
 
 builder.Services.AddHostedService<SensorMonitor>();
+
+// Alarmi: red + pozadinsko slanje NotificationService-u
+builder.Services.AddSingleton<AlarmQueue>();
+builder.Services.AddHostedService<AlarmForwarder>();
+builder.Services.AddHttpClient(AlarmForwarder.HttpClientName, c =>
+{
+    c.BaseAddress = new Uri(builder.Configuration["Services:Notification"]
+        ?? throw new InvalidOperationException("Nedostaje Services:Notification."));
+    c.Timeout = TimeSpan.FromSeconds(5);
+});
 
 // Enumi u JSON odgovorima kao tekst ("Active"), kako piše u ugovoru
 builder.Services.ConfigureHttpJsonOptions(o =>
