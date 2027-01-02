@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"     # samo sa ovog računara (za dotnet ef)
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -19,7 +19,7 @@ services:
   adminer:
     image: adminer
     ports:
-      - "8081:8080"
+      - "127.0.0.1:8081:8080"     # samo sa ovog računara
     depends_on:
       - db
 
@@ -35,7 +35,7 @@ services:
       # PRIVREMENO: dok Emina biblioteka nije gotova (posle: Security__Mode: "Crypto")
       Security__Mode: "Dev"
     ports:
-      - "5234:8080"
+      - "127.0.0.1:5234:8080"     # samo za lokalno testiranje; spolja se ide preko ingress-a
     depends_on:
       db:
         condition: service_healthy
@@ -46,12 +46,17 @@ services:
       dockerfile: src/Ingress/Dockerfile
     container_name: sensor-ingress
     environment:
-      # Unutar Docker mreže servisi se zovu po imenu iz ovog fajla i slušaju na 8080
+      # HTTPS na 8443 (spolja) i HTTP na 8080 (samo unutar Docker mreže)
+      ASPNETCORE_URLS: "https://+:8443;http://+:8080"
+      ASPNETCORE_Kestrel__Certificates__Default__Path: "/certs/ingress.pfx"
+      ASPNETCORE_Kestrel__Certificates__Default__Password: "${INGRESS_CERT_PASSWORD}"
       ReverseProxy__Clusters__ingestion__Destinations__d1__Address: "http://ingestion:8080"
       ReverseProxy__Clusters__reports__Destinations__d1__Address: "http://reports:8080"
       ReverseProxy__Clusters__notification__Destinations__d1__Address: "http://notification:8080"
+    volumes:
+      - ./certs:/certs:ro          # sertifikat sa diska, samo za čitanje; nije u slici ni na GitHub-u
     ports:
-      - "8000:8080"
+      - "8443:8443"                # jedini port dostupan iz mreže
     depends_on:
       - ingestion
 

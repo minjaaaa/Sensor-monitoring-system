@@ -490,3 +490,5 @@ deploy/keys/private/
 
 AGENTS.md
 CLAUDE.md
+
+deploy/certs/
