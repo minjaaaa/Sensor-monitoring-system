@@ -1,0 +1,33 @@
+# U Kubernetes-u ulogu Ingress-a ima nginx Ingress kontroler (minikube addons enable ingress).
+# Iste rute kao YARP u docker-compose; /internal/* namerno nije izložen.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sensor-ingress
+  namespace: sensor-system
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /api/ingest
+            pathType: Prefix
+            backend:
+              service:
+                name: ingestion
+                port:
+                  number: 8080
+          - path: /api/reports
+            pathType: Prefix
+            backend:
+              service:
+                name: reports
+                port:
+                  number: 8080
+          - path: /hubs
+            pathType: Prefix
+            backend:
+              service:
+                name: notification
+                port:
+                  number: 8080

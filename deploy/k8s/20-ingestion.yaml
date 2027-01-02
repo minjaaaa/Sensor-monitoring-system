@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingestion
+  namespace: sensor-system
+spec:
+  # Jedna instanca: SensorMonitor i brojač poruka po senzoru čuvaju stanje u memoriji
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ingestion
+  template:
+    metadata:
+      labels:
+        app: ingestion
+    spec:
+      containers:
+        - name: ingestion
+          image: sensor-ingestion:dev
+          imagePullPolicy: Never        # slika je napravljena lokalno u Minikube-u
+          ports:
+            - containerPort: 8080
+          env:
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef: { name: db-secret, key: POSTGRES_DB }
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: { name: db-secret, key: POSTGRES_USER }
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: db-secret, key: POSTGRES_PASSWORD }
+            - name: ConnectionStrings__Default
+              value: "Host=db;Port=5432;Database=$(POSTGRES_DB);Username=$(POSTGRES_USER);Password=$(POSTGRES_PASSWORD)"
+            - name: Database__MigrateOnStartup
+              value: "true"
+            - name: Services__Notification
+              value: "http://notification:8080"
+            - name: Security__Mode          # PRIVREMENO, dok Emina biblioteka nije gotova
+              value: "Dev"
+          readinessProbe:
+            httpGet:
+              path: /api/ingest/health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/ingest/health
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ingestion
+  namespace: sensor-system
+spec:
+  selector:
+    app: ingestion
+  ports:
+    - port: 8080
+      targetPort: 8080
